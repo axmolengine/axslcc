@@ -1,0 +1,2 @@
+# Unified-diff context lines can start with a space followed by source tabs.
+spirv-cross-row-major-store.patch text eol=lf whitespace=-space-before-tab

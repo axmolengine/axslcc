@@ -3,11 +3,10 @@ project(axslcc)
 
 message(STATUS "=== Generator: ${CMAKE_GENERATOR} ===")
 
-# SPIRV-Tools is used for the post-SPIR-V passes only (dead-resource elimination,
-# runtime-metadata stripping and Vulkan validation). These pins match what axslcc
-# built against while SPIRV-Tools came in through glslang's External/ directory.
-set(_SPIRV_TOOLS_VER "2ec8457ab33d539b6f1fecc998360c0b8b05ed4f")   # v2026.2
-set(_SPIRV_HEADERS_VER "1a22b167081842915a1c78a0b5b5a353a23284aa") # vulkan-sdk-1.4.350.0
+set(_SPIRV_CROSS_REV "41c2648c7d1d45b9c97922af2f6ad75e26802c29") # upstream main, patch base untl Dec 4, 2026
+set(_SPIRV_TOOLS_TAG "v2026.5")
+# Match spirv_headers_revision in SPIRV-Tools' DEPS; this revision has no tag.
+set(_SPIRV_HEADERS_REV "fb1379425b16e58dcbdda7be0f8604a7f5cdce78")
 
  if (WIN32)
     set (CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} /MT")
@@ -76,67 +75,53 @@ endif()
 set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 
-find_program(GIT_COMMAND NAMES git REQUIRED)
-if (NOT (IS_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/3rdparty/spirv-cross"))
-    message(STATUS "Downloading SPIRV-Cross ...")
-    execute_process(COMMAND ${GIT_COMMAND} clone "https://github.com/KhronosGroup/SPIRV-Cross.git" "${CMAKE_CURRENT_LIST_DIR}/3rdparty/spirv-cross")
-endif()
-set(SPIRV_CROSS_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/3rdparty/spirv-cross")
+include(FetchContent)
+find_package(Git REQUIRED)
+
+# Keep managed checkouts in the build tree. Give each Cross revision its own
+# source directory so an update never carries the previous revision's patch.
+string(SUBSTRING "${_SPIRV_CROSS_REV}" 0 12 _spirv_cross_short_rev)
+FetchContent_Declare(spirv_cross
+    GIT_REPOSITORY "https://github.com/KhronosGroup/SPIRV-Cross.git"
+    GIT_TAG "${_SPIRV_CROSS_REV}"
+    GIT_CONFIG core.autocrlf=false
+    SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/spirv-cross-${_spirv_cross_short_rev}-src")
+FetchContent_Declare(spirv_tools
+    GIT_REPOSITORY "https://github.com/KhronosGroup/SPIRV-Tools.git"
+    GIT_TAG "refs/tags/${_SPIRV_TOOLS_TAG}")
+FetchContent_Declare(spirv_headers
+    GIT_REPOSITORY "https://github.com/KhronosGroup/SPIRV-Headers.git"
+    GIT_TAG "${_SPIRV_HEADERS_REV}")
+
+FetchContent_MakeAvailable(spirv_headers)
+# Let SPIRV-Tools find the grammar JSON without a nested checkout in external/.
+set(SPIRV-Headers_SOURCE_DIR "${spirv_headers_SOURCE_DIR}")
+FetchContent_MakeAvailable(spirv_tools spirv_cross)
 
 set(SPIRV_CROSS_PATCH "${CMAKE_CURRENT_LIST_DIR}/spirv-cross-row-major-store.patch")
-if (NOT EXISTS "${SPIRV_CROSS_PATCH}")
-    message(FATAL_ERROR "Missing SPIRV-Cross patch: ${SPIRV_CROSS_PATCH}")
-endif()
-
 execute_process(
-    COMMAND ${GIT_COMMAND} -C "${SPIRV_CROSS_SOURCE_DIR}" apply --check "${SPIRV_CROSS_PATCH}"
-    RESULT_VARIABLE SPIRV_CROSS_PATCH_CHECK)
-if (SPIRV_CROSS_PATCH_CHECK EQUAL 0)
+    COMMAND "${GIT_EXECUTABLE}" apply --check "${SPIRV_CROSS_PATCH}"
+    WORKING_DIRECTORY "${spirv_cross_SOURCE_DIR}"
+    RESULT_VARIABLE SPIRV_CROSS_PATCH_CHECK
+    ERROR_VARIABLE SPIRV_CROSS_PATCH_ERROR)
+if (SPIRV_CROSS_PATCH_CHECK STREQUAL "0")
     execute_process(
-        COMMAND ${GIT_COMMAND} -C "${SPIRV_CROSS_SOURCE_DIR}" apply "${SPIRV_CROSS_PATCH}"
-        RESULT_VARIABLE SPIRV_CROSS_PATCH_APPLY)
-    if (NOT SPIRV_CROSS_PATCH_APPLY EQUAL 0)
-        message(FATAL_ERROR "Failed to apply SPIRV-Cross patch")
-    endif()
+        COMMAND "${GIT_EXECUTABLE}" apply "${SPIRV_CROSS_PATCH}"
+        WORKING_DIRECTORY "${spirv_cross_SOURCE_DIR}"
+        COMMAND_ERROR_IS_FATAL ANY)
 else()
     execute_process(
-        COMMAND ${GIT_COMMAND} -C "${SPIRV_CROSS_SOURCE_DIR}" apply --reverse --check "${SPIRV_CROSS_PATCH}"
-        RESULT_VARIABLE SPIRV_CROSS_PATCH_REVERSE_CHECK)
-    if (NOT SPIRV_CROSS_PATCH_REVERSE_CHECK EQUAL 0)
-        message(FATAL_ERROR "SPIRV-Cross source is incompatible with ${SPIRV_CROSS_PATCH}")
+        COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${SPIRV_CROSS_PATCH}"
+        WORKING_DIRECTORY "${spirv_cross_SOURCE_DIR}"
+        RESULT_VARIABLE SPIRV_CROSS_PATCH_REVERSE_CHECK
+        ERROR_QUIET)
+    if (NOT SPIRV_CROSS_PATCH_REVERSE_CHECK STREQUAL "0")
+        message(FATAL_ERROR "SPIRV-Cross ${_SPIRV_CROSS_REV} is incompatible with ${SPIRV_CROSS_PATCH}:\n${SPIRV_CROSS_PATCH_ERROR}")
     endif()
     message(STATUS "SPIRV-Cross row-major store patch already applied")
 endif()
 
-set(SPIRV_TOOLS_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/3rdparty/spirv-tools")
-if (NOT (IS_DIRECTORY "${SPIRV_TOOLS_SOURCE_DIR}"))
-    message(STATUS "Downloading SPIRV-Tools ...")
-    execute_process(COMMAND ${GIT_COMMAND} clone "https://github.com/KhronosGroup/SPIRV-Tools.git"
-                    "${SPIRV_TOOLS_SOURCE_DIR}")
-    execute_process(COMMAND ${GIT_COMMAND} -C "${SPIRV_TOOLS_SOURCE_DIR}" checkout ${_SPIRV_TOOLS_VER}
-                    RESULT_VARIABLE SPIRV_TOOLS_CHECKOUT)
-    if(NOT SPIRV_TOOLS_CHECKOUT EQUAL 0)
-        message(FATAL_ERROR "Failed to check out SPIRV-Tools ${_SPIRV_TOOLS_VER}")
-    endif()
-endif()
-
-# SPIRV-Tools reads the SPIR-V grammar JSON out of its own external/ directory.
-set(SPIRV_HEADERS_SOURCE_DIR "${SPIRV_TOOLS_SOURCE_DIR}/external/spirv-headers")
-if (NOT (IS_DIRECTORY "${SPIRV_HEADERS_SOURCE_DIR}"))
-    message(STATUS "Downloading SPIRV-Headers ...")
-    file(MAKE_DIRECTORY "${SPIRV_TOOLS_SOURCE_DIR}/external")
-    execute_process(COMMAND ${GIT_COMMAND} clone "https://github.com/KhronosGroup/SPIRV-Headers.git"
-                    "${SPIRV_HEADERS_SOURCE_DIR}")
-    execute_process(COMMAND ${GIT_COMMAND} -C "${SPIRV_HEADERS_SOURCE_DIR}" checkout ${_SPIRV_HEADERS_VER}
-                    RESULT_VARIABLE SPIRV_HEADERS_CHECKOUT)
-    if(NOT SPIRV_HEADERS_CHECKOUT EQUAL 0)
-        message(FATAL_ERROR "Failed to check out SPIRV-Headers ${_SPIRV_HEADERS_VER}")
-    endif()
-endif()
-
 add_subdirectory(3rdparty/dxc)
-add_subdirectory(3rdparty/spirv-tools)
-add_subdirectory(3rdparty/spirv-cross)
 
 set(axslcc_SOURCES 
     src/axslc-spec.h
@@ -322,15 +307,25 @@ if(EXISTS "${_dxc_license}")
 endif()
 
 # SPIRV-Tools / SPIRV-Headers / spirv-cross / yasio licenses
-install(FILES "${SPIRV_TOOLS_SOURCE_DIR}/LICENSE"
+install(FILES "${spirv_tools_SOURCE_DIR}/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-spirv-tools.txt")
-install(FILES "${SPIRV_HEADERS_SOURCE_DIR}/LICENSE"
+install(FILES "${spirv_headers_SOURCE_DIR}/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-spirv-headers.txt")
-install(FILES "${CMAKE_SOURCE_DIR}/3rdparty/spirv-cross/LICENSE"
+install(FILES "${spirv_cross_SOURCE_DIR}/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-spirv-cross.txt")
 install(FILES "${CMAKE_SOURCE_DIR}/3rdparty/yasio/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-yasio.txt")
+
+include(CTest)
+if(BUILD_TESTING)
+    add_test(NAME row_major_store_msl
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_store_cs.hlsl"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_store.msl"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_store.cmake")
+endif()

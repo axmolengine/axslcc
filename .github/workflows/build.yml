@@ -82,6 +82,8 @@ jobs:
       run: |
         cmake -B build -DCMAKE_BUILD_TYPE=Release  -DCMAKE_OSX_ARCHITECTURES=arm64 "-DCMAKE_OSX_DEPLOYMENT_TARGET=10.15"
         cmake --build build --config Release --target axslcc
+        ctest --test-dir build -C Release --output-on-failure
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $bin = Get-ChildItem -Recurse -Path build -Filter axslcc -File | Select-Object -First 1
         if (-not $bin) { throw "axslcc binary not found" }
         lipo -info $bin.FullName

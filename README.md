@@ -124,6 +124,12 @@ DXC library API. It is auto-downloaded as a pinned prebuilt distribution by
 `AXSLCC_DXC_ROOT` CMake cache variable. Release packages ship the matching
 `dxcompiler` runtime next to `axslcc`.
 
+CMake fetches the pinned SPIRV-Cross, SPIRV-Tools and SPIRV-Headers revisions
+into the build tree; old checkouts under `3rdparty` are no longer used.
+When updating the SPIRV-Cross revision, rebase `spirv-cross-row-major-store.patch`
+if needed and run `ctest --test-dir build -C Release --output-on-failure`
+after building `axslcc`.
+
 Vulkan (`-t vk`) always uses separate sampled-image and sampler descriptors:
 
 ```bash

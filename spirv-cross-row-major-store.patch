@@ -5,23 +5,19 @@ Subject: [PATCH] fix: transpose non-native row-major matrix struct stores
 
 
 diff --git a/spirv_glsl.cpp b/spirv_glsl.cpp
-index aab69f84..077b3a85 100644
+index e6c45b7..e7bf39f 100644
 --- a/spirv_glsl.cpp
 +++ b/spirv_glsl.cpp
-@@ -12332,6 +12332,18 @@ string CompilerGLSL::build_composite_combiner(uint32_t return_type, const uint32
- 			bool uses_buffer_offset =
+@@ -12729,6 +12729,14 @@ string CompilerGLSL::build_composite_combiner(uint32_t return_type, const uint32
  			    type.basetype == SPIRType::Struct && has_member_decoration(type.self, i, DecorationOffset);
- 			subop = to_composite_constructor_expression(type, elems[i], uses_buffer_offset);
+ 			bool uses_packed = has_extended_member_decoration(type.self, i, SPIRVCrossDecorationPhysicalTypePacked);
+ 			subop = to_composite_constructor_expression(type, elems[i], uses_buffer_offset, uses_packed);
 +
-+			// MSL (and other backends without native row-major buffer layout)
-+			// declare buffer-backed row-major matrices with a transposed physical
-+			// type (e.g. float3x4 for a logical float4x3). Constructing such a
-+			// struct whole (OpCompositeConstruct + OpStore) must transpose the
-+			// matrix element to match the buffer field type, otherwise the
-+			// emitted MSL fails to compile. Backends that declare row-major
-+			// natively (GLSL layout(row_major), HLSL) are not affected because
-+			// member_is_non_native_row_major_matrix() reports false there.
-+			if (type.basetype == SPIRType::Struct && is_matrix(expression_type(elems[i])) &&
++			// Backends without native row-major buffer layout (e.g. MSL) use a
++			// transposed physical matrix type. Match it when constructing the
++			// whole buffer struct for an OpStore. Leave array initializers alone.
++			const auto &elem_type = expression_type(elems[i]);
++			if (type.basetype == SPIRType::Struct && is_matrix(elem_type) && !is_array(elem_type) &&
 +			    member_is_non_native_row_major_matrix(type, i))
 +				subop = join("transpose(", subop, ")");
  		}
