@@ -3,7 +3,10 @@ name: build
 on:
   push:
     paths-ignore:
-      '.github/workflows/dist.yml'
+      - '.github/workflows/dist.yml'
+  pull_request:
+    paths-ignore:
+      - '.github/workflows/dist.yml'
 
 jobs:
   win-x64:
