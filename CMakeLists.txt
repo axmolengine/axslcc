@@ -328,4 +328,10 @@ if(BUILD_TESTING)
             "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_store_cs.hlsl"
             "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_store.msl"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_store.cmake")
+    add_test(NAME row_major_constant_msl
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_constant_cs.hlsl"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_constant.msl"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_constant.cmake")
 endif()

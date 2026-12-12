@@ -5,10 +5,26 @@ Subject: [PATCH] fix: transpose non-native row-major matrix struct stores
 
 
 diff --git a/spirv_glsl.cpp b/spirv_glsl.cpp
-index e6c45b7..e7bf39f 100644
+index e6c45b7..df43fb8 100644
 --- a/spirv_glsl.cpp
 +++ b/spirv_glsl.cpp
-@@ -12729,6 +12729,14 @@ string CompilerGLSL::build_composite_combiner(uint32_t return_type, const uint32
+@@ -6689,6 +6689,14 @@ string CompilerGLSL::constant_expression(const SPIRConstant &c,
+ 					if (type.basetype == SPIRType::Struct)
+ 						inside_struct_scope = true;
+
+-					res += constant_expression(subc, inside_block_like_struct_scope, inside_struct_scope);
++					// OpConstantComposite bypasses build_composite_combiner. Match
++					// the physical matrix type of the destination struct member.
++					const auto &elem_type = get<SPIRType>(subc.constant_type);
++					auto expr = constant_expression(subc, inside_block_like_struct_scope, inside_struct_scope);
++					if (type.basetype == SPIRType::Struct && !is_array(type) &&
++					    is_matrix(elem_type) && !is_array(elem_type) &&
++					    member_is_non_native_row_major_matrix(type, subconstant_index))
++						expr = join("transpose(", expr, ")");
++					res += expr;
+ 				}
+ 			}
+@@ -12729,6 +12737,14 @@ string CompilerGLSL::build_composite_combiner(uint32_t return_type, const uint32
  			    type.basetype == SPIRType::Struct && has_member_decoration(type.self, i, DecorationOffset);
  			bool uses_packed = has_extended_member_decoration(type.self, i, SPIRVCrossDecorationPhysicalTypePacked);
  			subop = to_composite_constructor_expression(type, elems[i], uses_buffer_offset, uses_packed);
