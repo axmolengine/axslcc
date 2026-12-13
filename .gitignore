@@ -35,3 +35,4 @@ _x
 *.diff
 !spirv-cross-row-major-store.patch
 .DS_Store
+/.agents/
