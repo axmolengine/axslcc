@@ -3,7 +3,7 @@ project(axslcc)
 
 message(STATUS "=== Generator: ${CMAKE_GENERATOR} ===")
 
-set(_SPIRV_CROSS_REV "41c2648c7d1d45b9c97922af2f6ad75e26802c29") # upstream main, patch base untl Dec 4, 2026
+set(_SPIRV_CROSS_REV "41c2648c7d1d45b9c97922af2f6ad75e26802c29") # upstream main (Dec 4, 2026)
 set(_SPIRV_TOOLS_TAG "v2026.5")
 # Match spirv_headers_revision in SPIRV-Tools' DEPS; this revision has no tag.
 set(_SPIRV_HEADERS_REV "fb1379425b16e58dcbdda7be0f8604a7f5cdce78")
@@ -75,53 +75,77 @@ endif()
 set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 
-include(FetchContent)
 find_package(Git REQUIRED)
 
-# Keep managed checkouts in the build tree. Give each Cross revision its own
-# source directory so an update never carries the previous revision's patch.
-string(SUBSTRING "${_SPIRV_CROSS_REV}" 0 12 _spirv_cross_short_rev)
-FetchContent_Declare(spirv_cross
-    GIT_REPOSITORY "https://github.com/KhronosGroup/SPIRV-Cross.git"
-    GIT_TAG "${_SPIRV_CROSS_REV}"
-    GIT_CONFIG core.autocrlf=false
-    SOURCE_DIR "${FETCHCONTENT_BASE_DIR}/spirv-cross-${_spirv_cross_short_rev}-src")
-FetchContent_Declare(spirv_tools
-    GIT_REPOSITORY "https://github.com/KhronosGroup/SPIRV-Tools.git"
-    GIT_TAG "refs/tags/${_SPIRV_TOOLS_TAG}")
-FetchContent_Declare(spirv_headers
-    GIT_REPOSITORY "https://github.com/KhronosGroup/SPIRV-Headers.git"
-    GIT_TAG "${_SPIRV_HEADERS_REV}")
-
-FetchContent_MakeAvailable(spirv_headers)
-# Let SPIRV-Tools find the grammar JSON without a nested checkout in external/.
-set(SPIRV-Headers_SOURCE_DIR "${spirv_headers_SOURCE_DIR}")
-FetchContent_MakeAvailable(spirv_tools spirv_cross)
-
-set(SPIRV_CROSS_PATCH "${CMAKE_CURRENT_LIST_DIR}/spirv-cross-row-major-store.patch")
-execute_process(
-    COMMAND "${GIT_EXECUTABLE}" apply --check "${SPIRV_CROSS_PATCH}"
-    WORKING_DIRECTORY "${spirv_cross_SOURCE_DIR}"
-    RESULT_VARIABLE SPIRV_CROSS_PATCH_CHECK
-    ERROR_VARIABLE SPIRV_CROSS_PATCH_ERROR)
-if (SPIRV_CROSS_PATCH_CHECK STREQUAL "0")
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" apply "${SPIRV_CROSS_PATCH}"
-        WORKING_DIRECTORY "${spirv_cross_SOURCE_DIR}"
-        COMMAND_ERROR_IS_FATAL ANY)
-else()
-    execute_process(
-        COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${SPIRV_CROSS_PATCH}"
-        WORKING_DIRECTORY "${spirv_cross_SOURCE_DIR}"
-        RESULT_VARIABLE SPIRV_CROSS_PATCH_REVERSE_CHECK
-        ERROR_QUIET)
-    if (NOT SPIRV_CROSS_PATCH_REVERSE_CHECK STREQUAL "0")
-        message(FATAL_ERROR "SPIRV-Cross ${_SPIRV_CROSS_REV} is incompatible with ${SPIRV_CROSS_PATCH}:\n${SPIRV_CROSS_PATCH_ERROR}")
+function(_axslcc_sync_repo name url dir rev)
+    if (NOT IS_DIRECTORY "${dir}/.git")
+        message(STATUS "Downloading ${name} ...")
+        get_filename_component(_parent_dir "${dir}" DIRECTORY)
+        file(MAKE_DIRECTORY "${_parent_dir}")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" clone -c core.autocrlf=false "${url}" "${dir}"
+            COMMAND_ERROR_IS_FATAL ANY)
     endif()
-    message(STATUS "SPIRV-Cross row-major store patch already applied")
-endif()
+
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" -C "${dir}" rev-parse --verify "${rev}^{commit}"
+        OUTPUT_VARIABLE _target_commit
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _target_ok
+        ERROR_QUIET)
+    if (NOT _target_ok EQUAL 0)
+        message(STATUS "Fetching ${name} (${rev}) ...")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${dir}" fetch --tags origin
+            COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${dir}" rev-parse --verify "${rev}^{commit}"
+            OUTPUT_VARIABLE _target_commit
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _target_ok
+            ERROR_QUIET)
+        if (NOT _target_ok EQUAL 0)
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" -C "${dir}" fetch origin "${rev}"
+                COMMAND_ERROR_IS_FATAL ANY)
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" -C "${dir}" rev-parse --verify FETCH_HEAD
+                OUTPUT_VARIABLE _target_commit
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+                COMMAND_ERROR_IS_FATAL ANY)
+        endif()
+    endif()
+
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" -C "${dir}" rev-parse HEAD
+        OUTPUT_VARIABLE _head_commit
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+    if (NOT _head_commit STREQUAL _target_commit)
+        message(STATUS "Checking out ${name} at ${rev} ...")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${dir}" config core.autocrlf false
+            COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${dir}" checkout -- .
+            COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -C "${dir}" checkout "${_target_commit}"
+            COMMAND_ERROR_IS_FATAL ANY)
+    endif()
+endfunction()
+
+set(SPIRV_CROSS_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/3rdparty/spirv-cross")
+set(SPIRV_TOOLS_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/3rdparty/spirv-tools")
+set(SPIRV_HEADERS_SOURCE_DIR "${SPIRV_TOOLS_SOURCE_DIR}/external/spirv-headers")
+
+_axslcc_sync_repo("SPIRV-Cross" "https://github.com/KhronosGroup/SPIRV-Cross.git" "${SPIRV_CROSS_SOURCE_DIR}" "${_SPIRV_CROSS_REV}")
+_axslcc_sync_repo("SPIRV-Tools" "https://github.com/KhronosGroup/SPIRV-Tools.git" "${SPIRV_TOOLS_SOURCE_DIR}" "refs/tags/${_SPIRV_TOOLS_TAG}")
+_axslcc_sync_repo("SPIRV-Headers" "https://github.com/KhronosGroup/SPIRV-Headers.git" "${SPIRV_HEADERS_SOURCE_DIR}" "${_SPIRV_HEADERS_REV}")
 
 add_subdirectory(3rdparty/dxc)
+add_subdirectory(3rdparty/spirv-tools)
+add_subdirectory(3rdparty/spirv-cross)
 
 set(axslcc_SOURCES 
     src/axslc-spec.h
@@ -307,13 +331,13 @@ if(EXISTS "${_dxc_license}")
 endif()
 
 # SPIRV-Tools / SPIRV-Headers / spirv-cross / yasio licenses
-install(FILES "${spirv_tools_SOURCE_DIR}/LICENSE"
+install(FILES "${SPIRV_TOOLS_SOURCE_DIR}/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-spirv-tools.txt")
-install(FILES "${spirv_headers_SOURCE_DIR}/LICENSE"
+install(FILES "${SPIRV_HEADERS_SOURCE_DIR}/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-spirv-headers.txt")
-install(FILES "${spirv_cross_SOURCE_DIR}/LICENSE"
+install(FILES "${SPIRV_CROSS_SOURCE_DIR}/LICENSE"
         DESTINATION . COMPONENT axslcc
         RENAME "LICENSE-spirv-cross.txt")
 install(FILES "${CMAKE_SOURCE_DIR}/3rdparty/yasio/LICENSE"
@@ -333,5 +357,19 @@ if(BUILD_TESTING)
             "-DAXSLCC=$<TARGET_FILE:axslcc>"
             "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_constant_cs.hlsl"
             "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_constant.msl"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_constant.cmake")
+    add_test(NAME row_major_store_glsl
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DTARGET=gl-430"
+            "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_store_cs.hlsl"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_store.glsl"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_store.cmake")
+    add_test(NAME row_major_constant_glsl
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DTARGET=gl-430"
+            "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_constant_cs.hlsl"
+            "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_constant.glsl"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_constant.cmake")
 endif()

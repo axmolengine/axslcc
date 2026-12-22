@@ -1,8 +1,25 @@
+if(NOT DEFINED TARGET)
+    set(TARGET "mtl")
+endif()
+
 execute_process(
-    COMMAND "${AXSLCC}" -t mtl -O0 -o "${OUTPUT}" "${INPUT}"
+    COMMAND "${AXSLCC}" -t "${TARGET}" -O0 -o "${OUTPUT}" "${INPUT}"
     COMMAND_ERROR_IS_FATAL ANY)
 
-file(READ "${OUTPUT}" msl)
-if(NOT msl MATCHES "=[ \t]*BufferElement\\{[ \t]*transpose\\(")
-    message(FATAL_ERROR "Expected a transpose in the whole buffer element store:\n${msl}")
+if("${TARGET}" STREQUAL "mtl")
+    file(READ "${OUTPUT}" msl)
+    if(NOT msl MATCHES "=[ \t]*BufferElement\\{[ \t]*transpose\\(")
+        message(FATAL_ERROR "Expected a transpose in the whole buffer element store:\n${msl}")
+    endif()
+elseif("${TARGET}" MATCHES "^gl-")
+    string(REGEX REPLACE "^gl-" "" _gl_ver "${TARGET}")
+    file(READ "${OUTPUT}${_gl_ver}" glsl)
+    if(glsl MATCHES "BufferElement\\(")
+        message(FATAL_ERROR "Unexpected BufferElement(...) struct constructor in row-major GLSL store:\n${glsl}")
+    endif()
+    if(NOT glsl MATCHES "\\.matrix[ \t]*=" OR NOT glsl MATCHES "\\.extra[ \t]*=")
+        message(FATAL_ERROR "Expected member-by-member initialization in row-major GLSL store:\n${glsl}")
+    endif()
+else()
+    message(FATAL_ERROR "Unsupported TARGET=${TARGET}")
 endif()
