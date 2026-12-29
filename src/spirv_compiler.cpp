@@ -240,7 +240,7 @@ int32_t find_builtin_sampler_preset(std::string_view name)
     return -1;
 }
 
-std::string inject_hlsl_resource_layout(std::string source, const Options& options)
+std::string inject_hlsl_resource_layout(std::string source, const Options& options, const Target& target)
 {
     struct Allocation
     {
@@ -249,7 +249,11 @@ std::string inject_hlsl_resource_layout(std::string source, const Options& optio
     } alloc;
 
     if (options.stage == ShaderStage::Fragment)
-        alloc.cbv = 1;
+    {
+        const bool sharedByStages = target.lang == axslc::SHADER_LANG_SPIRV || target.lang == axslc::SHADER_LANG_GLSL ||
+                                    target.lang == axslc::SHADER_LANG_ESSL;
+        alloc.cbv = sharedByStages ? 8 : 1;
+    }
     uint32_t customSamplerIndex = 0;
 
     auto apply_regex = [](std::string text, const std::regex& pattern, auto&& replacer) {
@@ -390,7 +394,7 @@ CompileUnit compile_input(const Options& options, const Target& target)
     std::string source_text = utils::read_text_file(options.input);
     source_text = inline_base_hlsli(std::move(source_text), options);
     validate_no_explicit_resource_registers(source_text);
-    source_text = inject_hlsl_resource_layout(std::move(source_text), options);
+    source_text = inject_hlsl_resource_layout(std::move(source_text), options, target);
 
     auto result = dxc::compile_spirv(source_text, options, target);
     if (result.object.size() % sizeof(uint32_t) != 0)
