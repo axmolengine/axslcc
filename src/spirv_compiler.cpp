@@ -150,7 +150,7 @@ fs::path find_base_hlsli(const Options& options)
     throw std::runtime_error("failed to locate base.hlsli for Axmol built-in sampler layout");
 }
 
-std::string inline_base_hlsli(std::string source, const Options& options)
+std::string inline_base_hlsli(std::string source, const Options& options, std::vector<fs::path>& includes)
 {
     std::string result;
     result.reserve(source.size());
@@ -167,7 +167,9 @@ std::string inline_base_hlsli(std::string source, const Options& options)
         {
             if (!inlined)
             {
-                auto base = utils::read_text_file(find_base_hlsli(options));
+                const auto path = find_base_hlsli(options);
+                auto base = utils::read_text_file(path);
+                includes.push_back(path);
                 result += "\n// axslcc inlined base.hlsli for resource layout\n";
                 result += base;
                 if (!result.empty() && result.back() != '\n')
@@ -387,8 +389,9 @@ std::vector<uint32_t> make_vulkan_runtime_spirv(const std::vector<uint32_t>& spi
 
 CompileUnit compile_input(const Options& options, const Target& target)
 {
+    CompileUnit unit;
     std::string source_text = utils::read_text_file(options.input);
-    source_text = inline_base_hlsli(std::move(source_text), options);
+    source_text = inline_base_hlsli(std::move(source_text), options, unit.includes);
     validate_no_explicit_resource_registers(source_text);
     source_text = inject_hlsl_resource_layout(std::move(source_text), options);
 
@@ -396,7 +399,7 @@ CompileUnit compile_input(const Options& options, const Target& target)
     if (result.object.size() % sizeof(uint32_t) != 0)
         throw std::runtime_error("DXC produced a malformed SPIR-V object");
 
-    CompileUnit unit;
+    unit.includes.insert(unit.includes.end(), result.includes.begin(), result.includes.end());
     unit.stage = options.stage;
     unit.spirv.resize(result.object.size() / sizeof(uint32_t));
     std::memcpy(unit.spirv.data(), result.object.data(), result.object.size());

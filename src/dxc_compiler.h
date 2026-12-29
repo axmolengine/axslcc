@@ -19,6 +19,7 @@ namespace axslcc::dxc
 struct DxcResult
 {
     std::string object;
+    std::vector<fs::path> includes;
 };
 
 // Compile in-memory HLSL source to DXIL
