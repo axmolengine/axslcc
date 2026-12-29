@@ -372,4 +372,16 @@ if(BUILD_TESTING)
             "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/tests/row_major_constant_cs.hlsl"
             "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/row_major_constant.glsl"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_row_major_constant.cmake")
+    add_test(NAME depfile
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/depfile"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_depfile.cmake")
+    add_test(NAME depfile_rebuild
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/depfile_rebuild"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_depfile_rebuild.cmake")
 endif()
