@@ -79,6 +79,42 @@ void create_instance(REFCLSID clsid, ComPtr<T>& out, const char* what)
         throw std::runtime_error(fmt::format("failed to create DXC {}", what));
 }
 
+class RecordingIncludeHandler final : public IDxcIncludeHandler
+{
+public:
+    RecordingIncludeHandler(IDxcIncludeHandler& handler, std::vector<fs::path>& includes)
+        : handler_(handler), includes_(includes)
+    {}
+
+    HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR fileName, IDxcBlob** source) override
+    {
+        const HRESULT hr = handler_.LoadSource(fileName, source);
+        if (SUCCEEDED(hr) && source && *source)
+            includes_.emplace_back(fileName);
+        return hr;
+    }
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) override
+    {
+        if (!object)
+            return E_POINTER;
+        if (IsEqualIID(riid, __uuidof(IUnknown)) || IsEqualIID(riid, __uuidof(IDxcIncludeHandler)))
+        {
+            *object = static_cast<IDxcIncludeHandler*>(this);
+            return S_OK;
+        }
+        *object = nullptr;
+        return E_NOINTERFACE;
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+
+private:
+    IDxcIncludeHandler& handler_;
+    std::vector<fs::path>& includes_;
+};
+
 std::wstring widen_utf8(std::string_view value)
 {
     // DXC command-line switches and repository paths are UTF-8. DXC's Unix API
@@ -251,8 +287,11 @@ DxcResult compile_impl(std::string_view hlsl,
     for (const auto& item : storage)
         args.push_back(item.c_str());
 
+    DxcResult output;
+    RecordingIncludeHandler recordingHandler(*includeHandler, output.includes);
+
     ComPtr<IDxcResult> result;
-    HRESULT hr = compiler->Compile(&source, args.data(), static_cast<uint32_t>(args.size()), includeHandler.Get(),
+    HRESULT hr = compiler->Compile(&source, args.data(), static_cast<uint32_t>(args.size()), &recordingHandler,
                                    __uuidof(IDxcResult), reinterpret_cast<void**>(result.GetAddressOf()));
     if (FAILED(hr) || !result)
         throw std::runtime_error("DXC Compile() call failed");
@@ -277,7 +316,6 @@ DxcResult compile_impl(std::string_view hlsl,
         throw std::runtime_error("DXC did not produce an output object");
 
     auto* begin = static_cast<const char*>(object->GetBufferPointer());
-    DxcResult output;
     output.object.assign(begin, object->GetBufferSize());
     return output;
 }

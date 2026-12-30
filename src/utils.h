@@ -33,6 +33,7 @@ void print_version();
 
 std::string read_text_file(const fs::path& path);
 void write_file(const fs::path& path, std::string_view data);
+void write_depfile(const Options& options, const std::vector<fs::path>& outputs, const std::vector<fs::path>& includes);
 
 // ============= Stage & Format Detection =============
 

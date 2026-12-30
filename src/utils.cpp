@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <charconv>
@@ -69,6 +70,7 @@ void print_help()
         << "  -D <name>[=<val>]  Preprocessor define (repeatable)\n"
         << "  --msl-ios          Target iOS Metal (default: macOS)\n"
         << "  --cvar <name>      C variable name for embedded shader data\n"
+        << "  --depfile <path>   Write the source and all included files as a Makefile dependency file\n"
         << "  --version          Print version and exit\n";
 }
 
@@ -272,6 +274,9 @@ Options parse_args(int argc, char** argv)
         } else if (arg == "--cvar") {
             require_value(argc, argv, i, "--cvar", value);
             options.cvar = value;
+        } else if (arg == "--depfile") {
+            require_value(argc, argv, i, "--depfile", value);
+            options.depfile = value;
         } else if (!arg.empty() && arg[0] != '-') {
             if (!options.input.empty())
                 throw std::runtime_error(fmt::format("multiple input files specified: '{}'", arg));
@@ -320,6 +325,38 @@ void write_file(const fs::path& path, std::string_view data)
     out.close();
     if (!out)
         throw std::runtime_error(fmt::format("failed to write output: {}", path.string()));
+}
+
+static std::string depfile_path(const fs::path& path)
+{
+    const auto value = fs::absolute(path).lexically_normal().generic_u8string();
+    std::string result;
+    for (const char8_t ch : value)
+    {
+        if (ch == u8' ' || ch == u8'#')
+            result.push_back('\\');
+        else if (ch == u8'$')
+            result.push_back('$');
+        result.push_back(static_cast<char>(ch));
+    }
+    return result;
+}
+
+void write_depfile(const Options& options, const std::vector<fs::path>& outputs, const std::vector<fs::path>& includes)
+{
+    std::string text;
+    for (const auto& output : outputs)
+        text += (text.empty() ? "" : " ") + depfile_path(output);
+    text += ": " + depfile_path(options.input);
+
+    std::set<std::string> files;
+    for (const auto& include : includes)
+        files.insert(depfile_path(include));
+    for (const auto& file : files)
+        text += " \\\n  " + file;
+    text += "\n";
+
+    write_file(options.depfile, text);
 }
 
 ShaderStage classify(const fs::path& input)

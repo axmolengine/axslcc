@@ -17,6 +17,7 @@
 #    include "fxc_compiler.h"
 #endif
 
+#include <algorithm>
 #include <iostream>
 
 namespace axslcc
@@ -28,6 +29,7 @@ void compile(const Options& options)
 
     std::vector<OutputBlob> outputs;
     std::vector<tlx::byte_buffer> reflections;
+    std::vector<fs::path> includes;
 
     auto targets = options.targets;
 
@@ -73,6 +75,8 @@ void compile(const Options& options)
                       << target.spec << ":\n  " << e.what() << std::endl;
             throw;
         }
+
+        includes.insert(includes.end(), unit.includes.begin(), unit.includes.end());
 
         if (!target.isKeepSource(options.keep_source_hint))
         {  // D3D HLSL bytecode or SPIR-V binary
@@ -126,6 +130,18 @@ void compile(const Options& options)
     {
         for (const auto& output : outputs)
             utils::write_file(utils::output_path_for_target(options, *output.target), output.data);
+    }
+
+    if (!options.depfile.empty())
+    {
+        std::vector<fs::path> files;
+        for (const auto& output : outputs)
+        {
+            const auto file = utils::output_path_for_target(options, *output.target);
+            if (std::find(files.begin(), files.end(), file) == files.end())
+                files.push_back(file);
+        }
+        utils::write_depfile(options, files, includes);
     }
 }
 

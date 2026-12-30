@@ -66,6 +66,7 @@ struct Options
 {
     fs::path input;
     fs::path output;
+    fs::path depfile;
     std::vector<std::string> defines;
     std::vector<fs::path> include_dirs;
     std::vector<Target> targets;
@@ -81,6 +82,7 @@ struct CompileUnit
 {
     ShaderStage stage = ShaderStage::Vertex;
     std::vector<uint32_t> spirv;
+    std::vector<fs::path> includes;
 };
 
 struct OutputBlob

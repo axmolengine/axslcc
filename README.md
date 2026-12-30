@@ -71,6 +71,7 @@ axslcc [options] <input>
 | `-I <dir>` | Include directory (repeatable) |
 | `-D <name>[=<val>]` | Preprocessor define (repeatable) |
 | `--cvar <name>` | C variable name for embedded shader data |
+| `--depfile <path>` | Write the source and all included files as a Makefile dependency file |
 | `--version` | Print version and exit |
 
 Input is always HLSL, and the shader stage is detected from the filename: a
