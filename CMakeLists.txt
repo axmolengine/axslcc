@@ -384,4 +384,9 @@ if(BUILD_TESTING)
             "-DGENERATOR=${CMAKE_GENERATOR}"
             "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_depfile_rebuild.cmake")
+    add_test(NAME nested_base_include
+        COMMAND ${CMAKE_COMMAND}
+            "-DAXSLCC=$<TARGET_FILE:axslcc>"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/nested_base_include"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_nested_base_include.cmake")
 endif()
