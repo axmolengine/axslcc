@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.18)
 project(dxc)
 
-set(DXC_VERSION 1.9.2602.24)
+set(DXC_VERSION 1.10.2611)
 set(DXC_URL "https://github.com/simdsoft/1kiss/releases/download/devtools/dxc-${DXC_VERSION}.7z")
 set(DXC_CACHE_DIR "${CMAKE_SOURCE_DIR}/cache")
 set(DXC_ARCHIVE "${DXC_CACHE_DIR}/dxc-${DXC_VERSION}.7z")
