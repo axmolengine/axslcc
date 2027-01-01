@@ -315,6 +315,13 @@ tlx::byte_buffer build_reflection(const Target& target, const std::vector<uint32
         abi.space = compiler->has_decoration(resource.id, spv::DecorationDescriptorSet)
             ? compiler->get_decoration(resource.id, spv::DecorationDescriptorSet) : 0u;
 
+        // Direct3D 11 and Metal bind samplers by slot only
+        if (!is_d3d11_target(target) && target.lang != axslc::SHADER_LANG_MSL &&
+            abi.space != axslc::kPresetSamplerDescriptorSet && abi.space != axslc::kCustomSamplerDescriptorSet)
+            throw std::runtime_error(
+                "Sampler '" + abi.name + "' is not declared in the shader. Include base.hlsli directly in the shader, "
+                "not through another file, and declare custom samplers in the shader itself.");
+
         sampler_abi_by_id.emplace(resource.id, std::move(abi));
     }
 
@@ -338,11 +345,6 @@ tlx::byte_buffer build_reflection(const Target& target, const std::vector<uint32
             auto abi_it = sampler_abi_by_id.find(combined.sampler_id);
             if (abi_it != sampler_abi_by_id.end())
             {
-                if (abi_it->second.space != axslc::kPresetSamplerDescriptorSet &&
-                    abi_it->second.space != axslc::kCustomSamplerDescriptorSet)
-                    throw std::runtime_error(
-                        "Sampler '" + abi_it->second.name + "' has an unsupported sampler space.");
-
                 if (abi_it->second.reflected_binding < 0 ||
                     abi_it->second.reflected_binding > axslc::kTextureSamplerRefBindingMask)
                     throw std::runtime_error(
