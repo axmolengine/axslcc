@@ -24,8 +24,14 @@ float4 main(float2 uv : TEXCOORD0) : SV_Target0 { return u_tex0.Sample(${sampler
     endforeach()
 endfunction()
 
-check(nested "#include \"nested.hlsli\"" LinearWrap error gl-330 gles-300 vk d3d12)
-check(nested "#include \"nested.hlsli\"" LinearWrap ok d3d11 mtl)
-check(custom_in_file "#include \"custom.hlsli\"" customSampler error gl-330 gles-300 vk d3d12)
-check(direct "#include \"base.hlsli\"" LinearWrap ok gl-330 gles-300 vk d3d11 d3d12 mtl)
-check(own "#include \"nested.hlsli\"\nSamplerState mySampler;" mySampler ok gl-330 gles-300 vk d3d11 d3d12 mtl)
+# The Direct3D targets need fxc, which is only available on Windows
+if(CMAKE_HOST_WIN32)
+    set(d3d11 d3d11)
+    set(d3d12 d3d12)
+endif()
+
+check(nested "#include \"nested.hlsli\"" LinearWrap error gl-330 gles-300 vk ${d3d12})
+check(nested "#include \"nested.hlsli\"" LinearWrap ok ${d3d11} mtl)
+check(custom_in_file "#include \"custom.hlsli\"" customSampler error gl-330 gles-300 vk ${d3d12})
+check(direct "#include \"base.hlsli\"" LinearWrap ok gl-330 gles-300 vk ${d3d11} ${d3d12} mtl)
+check(own "#include \"nested.hlsli\"\nSamplerState mySampler;" mySampler ok gl-330 gles-300 vk ${d3d11} ${d3d12} mtl)
